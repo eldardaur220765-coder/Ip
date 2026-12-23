@@ -44,9 +44,35 @@ button:disabled{opacity:.6;cursor:wait}
 <div class="card wide"><div class="label">Откуда пришёл посетитель</div><div class="value blue" id="source">Определяется...</div><div class="description" id="sourceHost">Ожидание данных</div></div>
 </div>
 <button id="refresh" onclick="loadVisitorInfo()">Обновить информацию</button>
-<div class="footer">IP Tracker · Геолокация по IP приблизительная.<br>Данные запрашиваются у внешнего сервиса IPWho и не сохраняются этой страницей.</div>
+<div class="footer">IP Tracker · Геолокация по IP приблизительная.<br>Для статистики записываются IP-адрес, примерный регион, провайдер, время и источник перехода. Геоданные получает IPWho.<br><a href="admin.html" style="color:#75b5ff">Админ-панель</a></div>
 </div>
 <script>
+const COLLECTOR_URL = "PASTE_WEB_APP_URL_HERE";
+
+function sendVisitLog(data, source){
+  if(!COLLECTOR_URL || COLLECTOR_URL === "PASTE_WEB_APP_URL_HERE") return;
+  const payload = {
+    mode:"visit",
+    ip:data.ip || "",
+    city:data.city || "",
+    region:data.region || "",
+    country:data.country || "",
+    isp:data.connection?.isp || "",
+    org:data.connection?.org || "",
+    timezone:data.timezone?.id || "",
+    source:source.name || "Неизвестно",
+    referrer:source.host || "",
+    page:location.pathname || "/"
+  };
+  fetch(COLLECTOR_URL,{
+    method:"POST",
+    mode:"no-cors",
+    headers:{"Content-Type":"text/plain;charset=utf-8"},
+    body:JSON.stringify(payload),
+    keepalive:true
+  }).catch(error=>console.warn("Не удалось передать статистику:",error));
+}
+
 function detectSource(){
 const referrer=document.referrer;
 if(!referrer)return{name:"Прямой переход или источник скрыт",host:"Браузер не передал адрес предыдущего сайта"};
@@ -97,6 +123,7 @@ document.getElementById("isp").textContent=data.connection?.isp||"Неизвес
 document.getElementById("org").textContent=data.connection?.org||"Неизвестно";
 document.getElementById("iptype").textContent=data.type||"Неизвестно";
 document.getElementById("timezone").textContent=data.timezone?.id||"Неизвестно";
+sendVisitLog(data,source);
 document.getElementById("status").textContent="Информация успешно получена";
 document.getElementById("statusDot").style.background="#22c982";
 }catch(error){
