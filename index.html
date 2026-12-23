@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>IP Tracker — Информация о посетителе</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#080d18;color:#eaf1ff;font-family:Arial,sans-serif;min-height:100vh;padding:25px 16px}
+.container{max-width:760px;margin:0 auto}
+.header{text-align:center;margin:25px 0 30px}
+.logo{width:65px;height:65px;background:#152b4d;border:1px solid #28548c;border-radius:20px;display:grid;place-items:center;margin:0 auto 17px;font-size:30px}
+.header h1{font-size:27px;margin-bottom:9px}
+.header p{color:#8293ad;font-size:14px}
+.status{display:flex;align-items:center;justify-content:center;gap:9px;color:#8293ad;margin-bottom:22px;font-size:13px}
+.dot{width:8px;height:8px;border-radius:50%;background:#22c982;box-shadow:0 0 12px #22c982}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+.card{background:#111d30;border:1px solid #1c304c;border-radius:17px;padding:20px;min-width:0}
+.card.wide{grid-column:span 2}
+.label{color:#8498b7;font-size:12px;text-transform:uppercase;letter-spacing:1px;margin-bottom:13px}
+.value{color:#f0f5ff;font-size:19px;font-weight:bold;overflow-wrap:anywhere}
+.value.blue{color:#68aaff}
+.description{margin-top:9px;font-size:12px;color:#7185a3;overflow-wrap:anywhere}
+.ip-card{background:linear-gradient(135deg,#142d50,#111d30);border-color:#315d91}
+.ip-card .value{font-size:25px;color:#75b5ff}
+button{background:#236bc2;color:white;border:0;border-radius:12px;padding:15px 20px;width:100%;margin-top:18px;font-size:14px;font-weight:bold;cursor:pointer}
+button:hover{background:#3281e2}
+button:disabled{opacity:.6;cursor:wait}
+.footer{color:#647792;font-size:11px;text-align:center;line-height:1.7;margin:25px 5px}
+@media(max-width:480px){.grid{grid-template-columns:1fr}.card.wide{grid-column:span 1}.header h1{font-size:23px}}
+</style>
+</head>
+<body>
+<div class="container">
+<div class="header"><div class="logo">⌖</div><h1>IP Tracker</h1><p>Информация о сетевом подключении посетителя</p></div>
+<div class="status"><span class="dot" id="statusDot"></span><span id="status">Получение информации...</span></div>
+<div class="grid">
+<div class="card wide ip-card"><div class="label">Публичный IP-адрес</div><div class="value" id="ip">Загрузка...</div><div class="description">Внешний IP-адрес подключения</div></div>
+<div class="card wide"><div class="label">Местоположение</div><div class="value blue" id="city">Определяется...</div><div class="description" id="country">Ожидание данных</div></div>
+<div class="card"><div class="label">Интернет-провайдер</div><div class="value" id="isp">—</div></div>
+<div class="card"><div class="label">Организация сети</div><div class="value" id="org">—</div></div>
+<div class="card"><div class="label">Тип IP</div><div class="value" id="iptype">—</div></div>
+<div class="card"><div class="label">Часовой пояс</div><div class="value" id="timezone">—</div></div>
+<div class="card wide"><div class="label">Откуда пришёл посетитель</div><div class="value blue" id="source">Определяется...</div><div class="description" id="sourceHost">Ожидание данных</div></div>
+</div>
+<button id="refresh" onclick="loadVisitorInfo()">Обновить информацию</button>
+<div class="footer">IP Tracker · Геолокация по IP приблизительная.<br>Данные запрашиваются у внешнего сервиса IPWho и не сохраняются этой страницей.</div>
+</div>
+<script>
+function detectSource(){
+const referrer=document.referrer;
+if(!referrer)return{name:"Прямой переход или источник скрыт",host:"Браузер не передал адрес предыдущего сайта"};
+try{
+const url=new URL(referrer),host=url.hostname.replace(/^www\./,"").toLowerCase();
+if(host===location.hostname.replace(/^www\./,"").toLowerCase())return{name:"Внутренний переход",host};
+const services=[
+{name:"Google",test:h=>/(^|\.)google\./.test(h)},
+{name:"YouTube",test:h=>h.includes("youtube.com")||h==="youtu.be"},
+{name:"Яндекс",test:h=>h==="ya.ru"||/(^|\.)yandex\./.test(h)},
+{name:"Telegram",test:h=>["t.me","telegram.org","telegram.me"].includes(h)},
+{name:"ВКонтакте",test:h=>h==="vk.com"||h.endsWith(".vk.com")},
+{name:"Instagram",test:h=>h.includes("instagram.com")},
+{name:"Facebook",test:h=>h.includes("facebook.com")},
+{name:"TikTok",test:h=>h.includes("tiktok.com")},
+{name:"Bing",test:h=>h.includes("bing.com")},
+{name:"DuckDuckGo",test:h=>h.includes("duckduckgo.com")},
+{name:"GitHub",test:h=>h.includes("github.com")},
+{name:"Discord",test:h=>h.includes("discord.com")},
+{name:"Reddit",test:h=>h.includes("reddit.com")},
+{name:"WhatsApp",test:h=>h.includes("whatsapp.com")},
+{name:"X (Twitter)",test:h=>h==="x.com"||h.includes("twitter.com")},
+{name:"Gmail",test:h=>h==="mail.google.com"},
+{name:"Outlook",test:h=>h.includes("outlook.live.com")}
+];
+const service=services.find(item=>item.test(host));
+return{name:service?service.name:"Другой сайт",host};
+}catch(e){return{name:"Не удалось определить",host:"Неизвестно"}}
+}
+async function loadVisitorInfo(){
+const button=document.getElementById("refresh");
+button.disabled=true;button.textContent="Загрузка...";
+document.getElementById("status").textContent="Получение информации...";
+const source=detectSource();
+document.getElementById("source").textContent=source.name;
+document.getElementById("sourceHost").textContent=source.host;
+try{
+const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+let response;
+try{response=await fetch("https://ipwho.is/?lang=ru",{signal:controller.signal})}finally{clearTimeout(timer)}
+if(!response.ok)throw new Error("Ошибка сервера: "+response.status);
+const data=await response.json();
+if(!data.success)throw new Error(data.message||"Не удалось определить IP");
+document.getElementById("ip").textContent=data.ip||"Неизвестно";
+document.getElementById("city").textContent=[data.city,data.region].filter(Boolean).join(", ")||"Неизвестно";
+document.getElementById("country").textContent=(data.flag?.emoji||"")+" "+(data.country||"Страна неизвестна");
+document.getElementById("isp").textContent=data.connection?.isp||"Неизвестно";
+document.getElementById("org").textContent=data.connection?.org||"Неизвестно";
+document.getElementById("iptype").textContent=data.type||"Неизвестно";
+document.getElementById("timezone").textContent=data.timezone?.id||"Неизвестно";
+document.getElementById("status").textContent="Информация успешно получена";
+document.getElementById("statusDot").style.background="#22c982";
+}catch(error){
+document.getElementById("ip").textContent="Ошибка";
+document.getElementById("city").textContent="Не удалось определить";
+document.getElementById("status").textContent="Ошибка получения информации";
+document.getElementById("statusDot").style.background="#ff5151";
+console.error(error);
+}finally{button.disabled=false;button.textContent="Обновить информацию"}
+}
+loadVisitorInfo();
+</script>
+</body>
+</html>
