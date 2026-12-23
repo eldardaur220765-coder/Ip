@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>IP Tracker — Админ-панель</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#080d18;color:#eaf1ff;font-family:Arial,sans-serif;min-height:100vh;padding:22px 14px}
+.container{max-width:1120px;margin:0 auto}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:10px 0 24px;flex-wrap:wrap}
+h1{font-size:25px}p.sub{color:#8194b2;font-size:13px;margin-top:7px}
+a{color:#75b5ff;text-decoration:none}
+.panel{background:#111d30;border:1px solid #1c304c;border-radius:16px;padding:18px;margin-bottom:15px}
+.login{max-width:440px;margin:55px auto}
+label{display:block;color:#9badc8;font-size:13px;margin-bottom:9px}
+input{width:100%;background:#091425;color:#fff;border:1px solid #2a4264;border-radius:10px;padding:14px;font-size:16px;outline:none}
+button{border:0;border-radius:10px;background:#236bc2;color:white;padding:13px 17px;font-size:14px;font-weight:bold;cursor:pointer}
+button:disabled{opacity:.55}
+.login button{width:100%;margin-top:12px}
+.toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.toolbar button{margin-left:auto}
+.error{color:#ff8585;font-size:13px;margin-top:10px;min-height:18px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:15px}
+.stat{background:#142743;border:1px solid #24446a;border-radius:14px;padding:16px}
+.stat span{display:block;color:#91a7c7;font-size:12px;margin-bottom:9px}
+.stat strong{font-size:25px;color:#75b5ff}
+.table-wrap{overflow:auto}
+table{width:100%;border-collapse:collapse;min-width:880px}
+th,td{text-align:left;padding:12px 10px;border-bottom:1px solid #20314b;font-size:13px;vertical-align:top}
+th{color:#8fa4c4;font-size:11px;text-transform:uppercase;letter-spacing:.5px}
+td{color:#e1eaff}
+.muted{color:#8194b2}
+.status{color:#91a7c7;font-size:13px;margin-top:10px}
+.empty{text-align:center;padding:35px;color:#8498b7}
+@media(max-width:600px){.stats{grid-template-columns:1fr 1fr}.stat:last-child{grid-column:span 2}h1{font-size:22px}}
+</style>
+</head>
+<body>
+<div class="container">
+<header>
+  <div><h1>IP Tracker · Админ-панель</h1><p class="sub">Журнал посещений сайта</p></div>
+  <a href="index.html">← На главную</a>
+</header>
+
+<section class="panel login" id="loginPanel">
+  <h2 style="font-size:19px;margin-bottom:8px">Вход администратора</h2>
+  <p class="sub" style="margin-bottom:18px">Введи пароль, заданный в настройках Apps Script.</p>
+  <label for="password">Пароль администратора</label>
+  <input id="password" type="password" autocomplete="current-password" placeholder="Пароль">
+  <button id="loginButton" onclick="login()">Войти</button>
+  <div class="error" id="loginError"></div>
+</section>
+
+<div id="dashboard" hidden>
+  <div class="panel toolbar">
+    <span id="lastUpdate" class="muted">Загрузка журнала...</span>
+    <button id="refreshButton" onclick="loadVisits()">Обновить</button>
+    <button onclick="logout()" style="background:#26364e">Выйти</button>
+  </div>
+  <div class="stats">
+    <div class="stat"><span>Всего записей загружено</span><strong id="total">0</strong></div>
+    <div class="stat"><span>Стран в выборке</span><strong id="countries">0</strong></div>
+    <div class="stat"><span>Источников перехода</span><strong id="sources">0</strong></div>
+  </div>
+  <section class="panel">
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Время</th><th>IP</th><th>Местоположение</th><th>Источник</th><th>Провайдер</th><th>Страница</th></tr></thead>
+        <tbody id="rows"><tr><td colspan="6" class="empty">Загрузка...</td></tr></tbody>
+      </table>
+    </div>
+    <div class="status" id="status"></div>
+  </section>
+</div>
+</div>
+
+<script>
+const COLLECTOR_URL = "PASTE_WEB_APP_URL_HERE";
+let adminToken = "";
+
+function jsonp(params){
+  return new Promise((resolve,reject)=>{
+    if(!COLLECTOR_URL || COLLECTOR_URL === "PASTE_WEB_APP_URL_HERE"){
+      reject(new Error("Сначала укажи URL веб-приложения Apps Script в admin.html."));
+      return;
+    }
+    const callback = "ipTrackerCallback_" + Date.now() + "_" + Math.floor(Math.random()*100000);
+    const script = document.createElement("script");
+    const query = new URLSearchParams(params);
+    query.set("callback",callback);
+    const timer = setTimeout(()=>{
+      cleanup();
+      reject(new Error("Сервер не ответил. Проверь URL Apps Script."));
+    },15000);
+    function cleanup(){
+      clearTimeout(timer);
+      delete window[callback];
+      if(script.parentNode)script.parentNode.removeChild(script);
+    }
+    window[callback] = data=>{cleanup();resolve(data)};
+    script.onerror=()=>{cleanup();reject(new Error("Не удалось подключиться к журналу."))};
+    script.src=COLLECTOR_URL + "?" + query.toString();
+    document.body.appendChild(script);
+  });
+}
+
+async function login(){
+  const button=document.getElementById("loginButton");
+  const error=document.getElementById("loginError");
+  const password=document.getElementById("password").value;
+  error.textContent="";
+  if(!password){error.textContent="Введи пароль.";return}
+  button.disabled=true;button.textContent="Проверка...";
+  try{
+    const result=await jsonp({action:"login",password:password});
+    if(!result.ok)throw new Error(result.error||"Ошибка входа");
+    adminToken=result.token;
+    document.getElementById("loginPanel").hidden=true;
+    document.getElementById("dashboard").hidden=false;
+    document.getElementById("password").value="";
+    await loadVisits();
+  }catch(e){error.textContent=e.message}
+  finally{button.disabled=false;button.textContent="Войти"}
+}
+
+async function loadVisits(){
+  const button=document.getElementById("refreshButton");
+  const status=document.getElementById("status");
+  button.disabled=true;
+  status.textContent="Получение данных...";
+  try{
+    const result=await jsonp({action:"list",token:adminToken});
+    if(!result.ok){
+      if((result.error||"").toLowerCase().includes("сеанс"))logout();
+      throw new Error(result.error||"Не удалось получить журнал");
+    }
+    renderVisits(result.rows||[]);
+    document.getElementById("lastUpdate").textContent="Обновлено: "+new Date().toLocaleString("ru-RU");
+    status.textContent="Показаны последние "+(result.rows||[]).length+" записей. Автоматическое удаление записей старше 30 дней.";
+  }catch(e){status.textContent=e.message}
+  finally{button.disabled=false}
+}
+
+function renderVisits(items){
+  document.getElementById("total").textContent=items.length;
+  document.getElementById("countries").textContent=new Set(items.map(x=>x.country).filter(Boolean)).size;
+  document.getElementById("sources").textContent=new Set(items.map(x=>x.source).filter(Boolean)).size;
+  const body=document.getElementById("rows");
+  body.replaceChildren();
+  if(!items.length){
+    const tr=document.createElement("tr"),td=document.createElement("td");
+    td.colSpan=6;td.className="empty";td.textContent="Записей пока нет. Открой главную страницу сайта для тестового посещения.";
+    tr.appendChild(td);body.appendChild(tr);return;
+  }
+  items.forEach(item=>{
+    const tr=document.createElement("tr");
+    const location=[item.city,item.region,item.country].filter(Boolean).join(", ")||"Неизвестно";
+    const date=item.time?new Date(item.time).toLocaleString("ru-RU"):"—";
+    [date,item.ip,location,(item.source||"Неизвестно")+(item.referrer?" · "+item.referrer:""),item.isp||item.org||"—",item.page||"/"].forEach(value=>{
+      const td=document.createElement("td");td.textContent=value;tr.appendChild(td);
+    });
+    body.appendChild(tr);
+  });
+}
+
+function logout(){
+  adminToken="";
+  document.getElementById("dashboard").hidden=true;
+  document.getElementById("loginPanel").hidden=false;
+  document.getElementById("status").textContent="";
+}
+document.getElementById("password").addEventListener("keydown",event=>{if(event.key==="Enter")login()});
+</script>
+</body>
+</html>
